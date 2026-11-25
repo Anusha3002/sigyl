@@ -9,7 +9,9 @@ Gestures: zoom = start, pinch and draw a card's sigil = pick it, fist = lock it 
 Two players take turns: one drafts all five picks, the camera is handed over (zoom to begin), the other
 drafts, and then both sets are revealed together.
 Keys (for testing without gestures): s = start, 1 2 3 = pick that card, space = lock in,
-on the start and result screens 1 / 2 = one or two players, r = back to the start screen, q = quit.
+on the start and result screens 1 / 2 = one or two players and n = type the two players' names again,
+r = back to the start screen, q = quit. While names are being typed every key goes into the name box
+(Enter confirms, Esc skips).
 """
 import argparse
 import json
@@ -18,7 +20,7 @@ import time
 
 import cv2
 
-from game.session import DRAFT, HANDOVER, RESULT, REVEAL, SOLO, TWO, WAITING, MatchSession
+from game.session import DRAFT, HANDOVER, MAX_NAME, RESULT, REVEAL, SOLO, TWO, WAITING, MatchSession
 from recognition.dollar1 import load_shapes
 from recognition.sigils import SigilRecognizer
 from tracking.camera import Camera
@@ -45,6 +47,10 @@ class Game:
         self.last_stroke, self.last_stroke_at, self.last_ok = None, -1e9, False
         self.stroke_report = None   # filled for one frame when a stroke was just judged (for the timing log)
         self._was_phase = session.phase
+        self.entering = None        # 0 or 1 while that player is typing their name, otherwise None
+        self.buffer = ""
+        self._typed = []
+        self.names_set = False      # typed (or skipped) once: do not ask again on every mode change
 
     def say(self, now: float, message: str, detail: str = "") -> None:
         self.message, self.detail, self._message_at = message, detail, now
@@ -53,11 +59,64 @@ class Game:
         return (self.message, self.detail) if now - self._message_at < MESSAGE_SECONDS else ("", "")
 
     # ---- inputs -----------------------------------------------------------
+    # ---- typing the players' names ---------------------------------------
+    def begin_names(self, now: float) -> bool:
+        if self.session.mode != TWO or self.session.phase not in (WAITING, RESULT):
+            return False
+        self.entering, self.buffer, self._typed = 0, "", []
+        return True
+
+    def rename(self, now: float) -> None:
+        if not self.begin_names(now) and self.session.phase in (WAITING, RESULT):
+            self.say(now, "Names are for two players", "Press 2 first")
+
+    def entry_view(self):
+        """What the screen shows while typing: (prompt, text so far, what the first player typed) or None."""
+        if self.entering is None:
+            return None
+        done = f"Player 1: {self._typed[0] or self.session.names[0]}" if self.entering == 1 else ""
+        return f"Player {self.entering + 1}, type your name", self.buffer, done
+
+    def type_key(self, now: float, key: int) -> bool:
+        """Feed one key code while names are being typed. True if the key was used."""
+        if self.entering is None:
+            return False
+        if key in (13, 10):                                  # Enter
+            self._typed.append(self.buffer)
+            if self.entering == 0:
+                self.entering, self.buffer = 1, ""
+            else:
+                self._finish_names(now)
+        elif key == 27:                                      # Esc: keep the names as they are
+            self.entering, self.buffer, self.names_set = None, "", True
+            self.say(now, "Names unchanged")
+        elif key in (8, 127):                                # Backspace
+            self.buffer = self.buffer[:-1]
+        elif 32 <= key <= 126 and len(self.buffer) < MAX_NAME and not (key == 32 and not self.buffer):
+            self.buffer += chr(key)
+        else:
+            return False
+        return True
+
+    def _finish_names(self, now: float) -> None:
+        self.session.set_names(self._typed[0], self._typed[1])
+        self.entering, self.buffer, self.names_set = None, "", True
+        a, b = self.session.player_names
+        self.say(now, f"{a} vs {b}", "Zoom to start")
+
     def set_mode(self, now: float, mode: str) -> None:
-        if self.session.set_mode(mode):
+        if not self.session.set_mode(mode):
+            return
+        if mode == TWO and not self.names_set:
+            self.begin_names(now)
+        else:
             self.say(now, "One player: duel the Spirit" if mode == SOLO else "Two players: pass the camera")
 
     def start(self, now: float) -> None:
+        if self.entering is not None:        # a zoom while someone is typing their name does not start anything
+            self.det.reset()
+            self.cap.reset()
+            return
         was = self.session.phase
         if not self.session.start(now):
             if was == HANDOVER:              # too early: the camera is still changing hands, zoom again
@@ -87,6 +146,28 @@ class Game:
         name = self.session.offer[self.session.selected].label
         self.session.lock(now)
         self.say(now, f"{name} locked in")
+
+    def handle_key(self, now: float, key: int) -> str:
+        """The keyboard shortcuts. Returns "quit", "reset" (back to a fresh start screen) or "".
+        While names are being typed every key goes into the name box, so typing a "q" never quits."""
+        if self.entering is not None:
+            self.type_key(now, key)
+            return ""
+        if key in (ord("q"), 27):
+            return "quit"
+        if key == ord("s"):
+            self.start(now)
+        elif key in (ord("1"), ord("2")) and self.session.phase in (WAITING, RESULT):
+            self.set_mode(now, SOLO if key == ord("1") else TWO)
+        elif key in (ord("1"), ord("2"), ord("3")):
+            self.pick(now, key - ord("1"))
+        elif key in (32, 13):
+            self.lock(now)
+        elif key == ord("n"):
+            self.rename(now)
+        elif key == ord("r"):
+            return "reset"
+        return ""
 
     def on_stroke(self, now: float, points) -> None:
         if self.session.phase != DRAFT:
@@ -147,6 +228,7 @@ def main() -> int:
         print(f"Learned from your drawings in {args.shapes}")
     game = Game(MatchSession(pick_seconds=args.seconds, mode=TWO if args.two_player else SOLO), rec,
                 GestureConfig.from_dict(cfg.get("gestures")))
+    game.begin_names(0.0)        # only does something when two players are selected
     art = CardArt()
     tracker = HandTracker(cfg["model_path"], max_hands=cfg["max_hands"])
     camera = Camera(args.camera if args.camera is not None else cfg["camera_index"], cfg["resolution"], cfg["fps"],
@@ -178,7 +260,7 @@ def main() -> int:
                     draw_trail(frame, game.last_stroke, color=(120, 255, 120) if game.last_ok else (90, 90, 235),
                                alpha=1.0 - (now - game.last_stroke_at) / 1.5)
             message, detail = game.current_message(now)
-            cv2.imshow(WINDOW, render(frame, game.session, now, art, message, detail))
+            cv2.imshow(WINDOW, render(frame, game.session, now, art, message, detail, game.entry_view()))
             key = cv2.waitKey(1) & 0xFF
             if log:
                 t_end = time.perf_counter()
@@ -190,19 +272,15 @@ def main() -> int:
                     # from the moment the hand finished the shape to this frame being on screen
                     report["latency_ms"] = round((time.time() - start) * 1000.0 - report.pop("drawn_ms"), 1)
                     log.write(json.dumps({"t": round(now, 3), "stroke": report}) + "\n")
-            if key in (ord("q"), 27):
+            action = game.handle_key(now, key)
+            if action == "quit":
                 break
-            if key == ord("s"):
-                game.start(now)
-            elif key in (ord("1"), ord("2")) and game.session.phase in (WAITING, RESULT):
-                game.set_mode(now, SOLO if key == ord("1") else TWO)
-            elif key in (ord("1"), ord("2"), ord("3")):
-                game.pick(now, key - ord("1"))
-            elif key in (32, 13):
-                game.lock(now)
-            elif key == ord("r"):
+            if action == "reset":
+                names, names_set = game.session.player_names, game.names_set
                 game = Game(MatchSession(pick_seconds=args.seconds, mode=game.session.mode), rec,
                             GestureConfig.from_dict(cfg.get("gestures")))
+                game.session.set_names(*names)
+                game.names_set = names_set
     finally:
         if log:
             log.close()

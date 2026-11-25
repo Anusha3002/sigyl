@@ -192,3 +192,70 @@ def test_solo_still_has_no_handover_after_a_two_player_match():
     draft_five(s, now)
     assert s.phase == REVEAL                           # straight to the reveal against the Spirit
     assert all(slot.cards[1].type != CardType.FIZZLE for slot in s.result.slots)
+
+
+# ---- typed names and the recap ----------------------------------------------------------------
+
+def test_names_are_trimmed_collapsed_and_cut_to_twelve_letters():
+    s = MatchSession(seed=1, mode=TWO)
+    assert s.set_names("   Anusha   ", "  Anjali   Paliyam-Long  ")
+    assert s.player_names == ("Anusha", "Anjali Paliy")
+    assert all(len(n) <= 12 for n in s.player_names)
+
+
+def test_a_blank_name_falls_back_to_the_default_and_a_duplicate_gets_a_number():
+    s = MatchSession(seed=1, mode=TWO)
+    s.set_names("", "   ")
+    assert s.player_names == ("Player 1", "Player 2")
+    s.set_names("Ana", "ana")
+    assert s.player_names == ("Ana", "ana 2")
+    s.set_names("Maximilian-ab", "maximilian-ab")        # long duplicate: the result still fits
+    assert len(s.player_names[1]) <= 12 and s.player_names[0].lower() != s.player_names[1].lower()
+
+
+def test_names_show_up_everywhere_the_session_names_a_player():
+    s = MatchSession(seed=3, mode=TWO)
+    s.set_names("Ana", "Bo")
+    assert s.names == ("Ana", "Bo")
+    s.start(0.0)
+    assert s.drafter_name == s.names[s.drafter]
+    draft_five(s, 0.0)
+    assert s.next_drafter_name == s.names[1 - s.drafter]
+
+
+def test_names_cannot_change_during_a_match_and_do_not_relabel_a_finished_one():
+    s = MatchSession(seed=3, mode=TWO, reveal_seconds=0.1)
+    s.set_names("Ana", "Bo")
+    s.start(0.0)
+    assert not s.set_names("Cy", "Di") and s.names == ("Ana", "Bo")
+    draft_five(s, 0.0)
+    assert not s.set_names("Cy", "Di")
+    assert s.start(100.0)
+    draft_five(s, 100.0)
+    for i in range(20):
+        s.tick(200.0 + i)
+    assert s.phase == RESULT and s.set_names("Cy", "Di")
+    assert s.names == ("Ana", "Bo") and s.recap.summary[0].startswith("Ana:")
+    s.start(500.0)
+    assert s.names == ("Cy", "Di")
+
+
+def test_solo_always_calls_the_players_you_and_the_spirit():
+    s = MatchSession(seed=3)
+    s.set_names("Ana", "Bo")
+    s.start(0.0)
+    assert s.names == ("You", "Spirit")
+
+
+def test_the_recap_appears_with_the_result_and_uses_the_typed_names():
+    s = MatchSession(seed=4, mode=TWO, reveal_seconds=0.1)
+    s.set_names("Ana", "Bo")
+    assert s.recap is None
+    play_two_players(s)
+    assert s.phase == RESULT and s.recap is not None
+    assert len(s.recap.slots) == len(s.result.slots)
+    w = s.result.winner
+    expected = "Draw" if w is None else f"{s.names[w]} won by"
+    assert s.recap.headline.startswith(expected)
+    s.start(500.0)
+    assert s.recap is None

@@ -103,3 +103,9 @@ Decided with Anusha. One machine and one camera, so the second player cannot hav
 - **Who goes first:** a coin flip in the first match, then it alternates each rematch. It does not change the result, since the two drafts are independent; it only decides who stands at the camera first.
 - **Camera hand-over:** the zoom is ignored for the first two seconds of a hand-over, so a hand still raised from the previous turn cannot start the next one.
 - **Known leak:** the waiting player could still watch the other's hand while it draws. Offers are random per player, so they would have to guess from the shape alone. A fully hidden version needs two screens (two machines over a network), kept as an idea for later.
+
+## Update, Nov 25 (later): names and the results recap
+
+- **Names:** choosing two players asks each player to type a name (up to 12 characters; Enter confirms, Esc keeps the current names; a blank name keeps "Player 1" or "Player 2"; two equal names get a "2" added to the second). The names are used on the aura bars, the hand-over screen and the results. `N` retypes them between matches. One-player matches still say "You" and "Spirit".
+- **Who drafts first:** unchanged, a coin flip in the first match and alternating after that. Player 1 and Player 2 are only labels; the first name typed is not automatically first to draft.
+- **Results screen:** the winner and the margin (or the knockout slot), then one column per slot with both cards, the aura change of each player and the aura after the slot. The side panel gives totals (aura lost and gained by each player, slots where nothing changed, the biggest slot) and one plain sentence per slot, for example "Anusha's Ring blocked half of Anjali's Rake." These sentences are built in `game/recap.py` from the cards and the aura changes the rules produced.

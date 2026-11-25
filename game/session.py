@@ -24,10 +24,17 @@ from .bot import HeuristicBot
 from .cards import FIZZLE, START_AURA, Card
 from .draft import PICKS, Draft
 from .match import MatchResult, SlotResult, resolve_match
+from .recap import Recap, make_recap
 
 WAITING, DRAFT, HANDOVER, REVEAL, RESULT = "waiting", "draft", "handover", "reveal", "result"
 SOLO, TWO = "solo", "two"
 NAMES = {SOLO: ("You", "Spirit"), TWO: ("Player 1", "Player 2")}
+MAX_NAME = 12   # longest name a player can type
+
+
+def clean_name(name: str) -> str:
+    """Trim, collapse spaces and cut to MAX_NAME. May return "" (the caller then uses the default)."""
+    return " ".join(name.split())[:MAX_NAME].strip()
 
 
 class MatchSession:
@@ -39,6 +46,9 @@ class MatchSession:
         self.reveal_seconds = reveal_seconds
         self.handover_seconds = handover_seconds
         self.mode = mode              # what the next match will be
+        self.player_names: Tuple[str, str] = NAMES[TWO]   # typed names for the next two-player match
+        self._shown_names: Tuple[str, str] = NAMES[TWO]   # the names on screen for the current match
+        self.recap: Optional[Recap] = None                # a plain-language summary, once the match is over
         self.match_mode = mode        # what the match on screen is
         self._seed = seed
         self._games = 0
@@ -59,7 +69,7 @@ class MatchSession:
     # ---- what the screen shows --------------------------------------------
     @property
     def names(self) -> Tuple[str, str]:
-        return NAMES[self.match_mode]
+        return self._shown_names if self.match_mode == TWO else NAMES[SOLO]
 
     @property
     def drafter_name(self) -> str:
@@ -109,6 +119,19 @@ class MatchSession:
             self.match_mode = mode
         return True
 
+    def set_names(self, first: str, second: str) -> bool:
+        """Names for the two players, used from the next match (or straight away while waiting)."""
+        if self.phase not in (WAITING, RESULT):
+            return False
+        a = clean_name(first) or NAMES[TWO][0]
+        b = clean_name(second) or NAMES[TWO][1]
+        if a.lower() == b.lower():
+            b = f"{b[:MAX_NAME - 2]} 2"
+        self.player_names = (a, b)
+        if self.phase == WAITING:
+            self._shown_names = self.player_names
+        return True
+
     def start(self, now: float) -> bool:
         if self.phase == HANDOVER:
             return self._begin_second_turn(now)
@@ -117,6 +140,8 @@ class MatchSession:
         seed = None if self._seed is None else self._seed + 2 * self._games
         self._games += 1
         self.match_mode = self.mode
+        self._shown_names = self.player_names
+        self.recap = None
         mine = Draft(seed)
         other = Draft(None if seed is None else seed + 1)
         self._drafts = [mine, other]
@@ -154,6 +179,7 @@ class MatchSession:
                 self._next_reveal = now + self.reveal_seconds
             else:
                 self.phase = RESULT
+                self.recap = make_recap(self.result, self.names)
 
     # ---- internals --------------------------------------------------------
     def _choose_first(self, seed: Optional[int]) -> int:

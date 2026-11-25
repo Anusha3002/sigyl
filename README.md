@@ -11,8 +11,9 @@ camera -> hand landmarks (MediaPipe) -> gestures -> stroke capture -> sigil reco
 - **Zoom** (pinch, then spread your fingers wide) starts a match.
 - **Pinch and draw** a card's sigil to pick that card. Draw a different sigil to change your mind.
 - **Fist** (hold about half a second) locks the pick in.
+- **At the end** the screen shows who won and why: both players' cards slot by slot with the aura change of each, and a plain-English account of every slot.
 - **One or two players:** on the start screen press `1` (duel the Spirit) or `2` (two players passing the camera).
-  In two-player mode one player drafts all five picks, the screen hides them and asks for a hand-over, the other player
+  In two-player mode each player types their name (Enter to confirm), and one player drafts all five picks, the screen hides them and asks for a hand-over, the other player
   zooms to begin and drafts, and then both sets are revealed together. A coin flip decides who drafts first, then it alternates.
 
 ## Set up (Mac)
@@ -33,7 +34,7 @@ python -m ui.play                 # press 1 or 2 on the start screen
 python -m ui.play --two-player    # start with two players selected
 ```
 
-Keys, for testing without gestures: `s` start, `1` `2` `3` pick a card (on the start and result screens `1` `2` choose one or two players), `space` lock in, `r` back to the start screen, `q` quit.
+Keys, for testing without gestures: `s` start, `1` `2` `3` pick a card (on the start and result screens `1` `2` choose one or two players and `n` retypes the two names), `space` lock in, `r` back to the start screen, `q` quit.
 
 ## Rules
 
