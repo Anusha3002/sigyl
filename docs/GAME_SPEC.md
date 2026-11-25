@@ -94,3 +94,12 @@ Starting at 60 ended real matches in two or three slots. Start is 100 again (cap
 
 Ideas kept for later, not built: show the type of the bot's pick as a hint; a comeback bonus for the player who is behind; best of three; raising the cap to 150 so early heals count.
 
+## Update, Nov 25: two players (pass and play)
+
+Decided with Anusha. One machine and one camera, so the second player cannot have their own screen. A split screen with two hands in one frame was considered and rejected: it shows both players' offers, highlighted picks and glowing trails to each other, and the whole game depends on committing without knowing the other's pick.
+
+- **Start screen:** press 1 for one player (duel the Spirit, the computer opponent) or 2 for two players.
+- **Two players take turns:** one drafts all five picks (25 seconds each) while the other looks away. The screen then hides everything (five face-down slots) and asks for a hand-over. The other player zooms to begin; they get a fresh timer and their own three offers. Then both sets are revealed slot by slot as before.
+- **Who goes first:** a coin flip in the first match, then it alternates each rematch. It does not change the result, since the two drafts are independent; it only decides who stands at the camera first.
+- **Camera hand-over:** the zoom is ignored for the first two seconds of a hand-over, so a hand still raised from the previous turn cannot start the next one.
+- **Known leak:** the waiting player could still watch the other's hand while it draws. Offers are random per player, so they would have to guess from the shape alone. A fully hidden version needs two screens (two machines over a network), kept as an idea for later.

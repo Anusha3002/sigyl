@@ -1,6 +1,6 @@
 # SIGYL
 
-A gesture-controlled, turn-based card game. You pick cards by drawing their sigils in the air in front of a webcam, then your five cards face the bot's, slot by slot.
+A gesture-controlled, turn-based card game. You pick cards by drawing their sigils in the air in front of a webcam, then your five cards face the Spirit's (the computer opponent) or a second player's, slot by slot.
 
 NYU Computer Vision, Fall 2026. Team Arcane: Anusha C and Anjali Paliyam.
 
@@ -11,6 +11,9 @@ camera -> hand landmarks (MediaPipe) -> gestures -> stroke capture -> sigil reco
 - **Zoom** (pinch, then spread your fingers wide) starts a match.
 - **Pinch and draw** a card's sigil to pick that card. Draw a different sigil to change your mind.
 - **Fist** (hold about half a second) locks the pick in.
+- **One or two players:** on the start screen press `1` (duel the Spirit) or `2` (two players passing the camera).
+  In two-player mode one player drafts all five picks, the screen hides them and asks for a hand-over, the other player
+  zooms to begin and drafts, and then both sets are revealed together. A coin flip decides who drafts first, then it alternates.
 
 ## Set up (Mac)
 
@@ -26,10 +29,11 @@ The script creates `.venv`, installs the packages, downloads the hand model, and
 ## Play
 
 ```
-python -m ui.play
+python -m ui.play                 # press 1 or 2 on the start screen
+python -m ui.play --two-player    # start with two players selected
 ```
 
-Keys, for testing without gestures: `s` start, `1` `2` `3` pick a card, `space` lock in, `r` back to the start screen, `q` quit.
+Keys, for testing without gestures: `s` start, `1` `2` `3` pick a card (on the start and result screens `1` `2` choose one or two players), `space` lock in, `r` back to the start screen, `q` quit.
 
 ## Rules
 
@@ -82,8 +86,9 @@ python -m evaluation.report timing.jsonl         frame rate, time per stage, dra
 
 ## Status
 
-Working: one player against the bot, on a Mac, with one hand.
+Working: one player against the Spirit, or two players passing the camera, on a Mac, with one hand.
 
 Known limits:
 - Everything has been measured on one player only. With that player's recorded drawings the game picks the right card 94.3% of the time; see `docs/EVALUATION.md`.
-- Not built yet: two players, the final visual style, a clip replay mode, and the Raspberry Pi 5 port.
+- Two-player mode is tested with made-up hands and screen renders, not yet with two real people at a real camera. The waiting player is trusted to look away: the camera view and the drawing trail are on screen during a turn.
+- Not built yet: the final visual style, a clip replay mode, and the Raspberry Pi 5 port.

@@ -3,6 +3,8 @@
 Layout (1280 x 720):
   left 960 px   the camera (where you draw), with aura bars on top and your five slots at the bottom
   right 320 px  the timer and the three cards on offer
+Two players take turns at the same camera, so between turns the screen hides everything (picks face down)
+and nothing about the other player's draft is ever drawn.
 """
 import os
 from typing import Dict, List, Optional, Sequence, Tuple
@@ -11,7 +13,7 @@ import cv2
 import numpy as np
 
 from game.cards import MAX_AURA, Card, CardType
-from game.session import DRAFT, RESULT, REVEAL, WAITING, MatchSession
+from game.session import DRAFT, HANDOVER, RESULT, REVEAL, SOLO, TWO, WAITING, MatchSession
 
 W, H, CAM_W = 1280, 720, 960
 PANEL = (28, 34, 44)          # BGR, dark warm brown
@@ -92,41 +94,60 @@ def render(frame, session: MatchSession, now: float, art: CardArt, message: str 
     if phase in (REVEAL, RESULT):
         shade(canvas, 0, 0, CAM_W, H, 0.6)
 
+    names = session.names
+    two = session.match_mode == TWO
+    if phase == HANDOVER:
+        shade(canvas, 0, 0, CAM_W, H, 0.75)   # the first player's turn must not stay visible
+
     # top: aura bars
     shade(canvas, 0, 0, CAM_W, 58)
     aura = session.aura
-    aura_bar(canvas, 16, 10, 330, aura[0], "YOU")
-    aura_bar(canvas, CAM_W - 346, 10, 330, aura[1], "BOT", right=True)
+    aura_bar(canvas, 16, 10, 330, aura[0], names[0].upper())
+    aura_bar(canvas, CAM_W - 346, 10, 330, aura[1], names[1].upper(), right=True)
 
-    # bottom: your five slots (and the bot's, once revealed)
-    shade(canvas, 0, H - 104, CAM_W, H)
-    shown = session.shown_slots
-    x0 = (CAM_W - (5 * SLOT_W + 4 * 14)) // 2
-    for i in range(5):
-        x, y = x0 + i * (SLOT_W + 14), H - 94
-        if i < len(session.picks):
-            paste(canvas, art.get(session.picks[i], SLOT_W, SLOT_H), x, y)
-        else:
-            cv2.rectangle(canvas, (x, y), (x + SLOT_W, y + SLOT_H), GREY, 1)
-            text(canvas, str(i + 1), (x + SLOT_W // 2, y + SLOT_H // 2 + 7), 0.6, GREY, 1, center=True)
-        if phase == REVEAL and i == len(shown) - 1:
-            cv2.rectangle(canvas, (x - 3, y - 3), (x + SLOT_W + 2, y + SLOT_H + 2), GOLD, 2)
-    text(canvas, "YOUR SLOTS", (x0 - 132, H - 46), 0.5, GREY)
+    # bottom: the five slots of whoever is drafting (face down during a handover; hidden in a two-player reveal)
+    if not (two and phase in (REVEAL, RESULT)):
+        shade(canvas, 0, H - 104, CAM_W, H)
+        shown = session.shown_slots
+        x0 = (CAM_W - (5 * SLOT_W + 4 * 14)) // 2
+        for i in range(5):
+            x, y = x0 + i * (SLOT_W + 14), H - 94
+            if phase == HANDOVER:
+                paste(canvas, art.get(None, SLOT_W, SLOT_H), x, y)
+            elif i < len(session.picks):
+                paste(canvas, art.get(session.picks[i], SLOT_W, SLOT_H), x, y)
+            else:
+                cv2.rectangle(canvas, (x, y), (x + SLOT_W, y + SLOT_H), GREY, 1)
+                text(canvas, str(i + 1), (x + SLOT_W // 2, y + SLOT_H // 2 + 7), 0.6, GREY, 1, center=True)
+            if phase == REVEAL and i == len(shown) - 1:
+                cv2.rectangle(canvas, (x - 3, y - 3), (x + SLOT_W + 2, y + SLOT_H + 2), GOLD, 2)
+        label = "HIDDEN" if phase == HANDOVER else (f"{names[session.drafter].upper()} SLOTS" if two else "YOUR SLOTS")
+        text(canvas, label, (x0 - 140, H - 46), 0.5, GREY)
 
     if phase == WAITING:
-        _center_banner(canvas, "SIGYL", "Zoom to start: pinch, then spread your fingers wide")
-        _panel_help(canvas)
+        _menu(canvas, session)
+        _panel_help(canvas, two)
     elif phase == DRAFT:
-        text(canvas, f"PICK {session.turn} OF 5", (CAM_W // 2, 36), 0.8, WHITE, 2, center=True)
+        head = f"{names[session.drafter].upper()}   PICK {session.turn} OF 5" if two else f"PICK {session.turn} OF 5"
+        text(canvas, head, (CAM_W // 2, 36), 0.65 if two else 0.8, WHITE, 2, center=True)
         _panel_offer(canvas, session, now, art)
+    elif phase == HANDOVER:
+        _handover(canvas, session, now)
+        _panel_handover(canvas, session)
     elif phase == REVEAL:
         _reveal(canvas, session, art)
         _panel_log(canvas, session)
     elif phase == RESULT:
         w = session.winner
-        title = "DRAW" if w is None else ("YOU WIN" if w == 0 else "BOT WINS")
-        _center_banner(canvas, title, f"Aura  you {aura[0]}  -  bot {aura[1]}      Zoom to play again",
-                       GOLD if w == 0 else WHITE)
+        if w is None:
+            title = "DRAW"
+        elif two:
+            title = f"{names[w].upper()} WINS"
+        else:
+            title = "YOU WIN" if w == 0 else "SPIRIT WINS"
+        _center_banner(canvas, title, f"Aura  {names[0].lower()} {aura[0]}  -  {names[1].lower()} {aura[1]}      Zoom to play again",
+                       GOLD if w is not None and (two or w == 0) else WHITE)
+        text(canvas, "Press 1 for one player, 2 for two players", (CAM_W // 2, H // 2 + 72), 0.55, GREY, 1, center=True)
         _panel_log(canvas, session)
 
     if message:
@@ -141,12 +162,48 @@ def _center_banner(canvas, title: str, sub: str, color=WHITE) -> None:
     text(canvas, sub, (CAM_W // 2, H // 2 + 36), 0.7, WHITE, 1, center=True)
 
 
-def _panel_help(canvas) -> None:
-    lines = ["HOW TO PLAY", "", "1. Zoom to start.", "2. Three cards appear.", "   Pinch and draw the sigil",
-             "   of the card you want.", "3. Make a fist to lock it in.", "4. Five picks, then the",
-             "   cards face the bot's,", "   slot by slot.", "", "Highest aura wins."]
+def _menu(canvas, session: MatchSession) -> None:
+    text(canvas, "SIGYL", (CAM_W // 2, 250), 2.4, WHITE, 5, center=True)
+    options = (("1", "One player: duel the Spirit", SOLO), ("2", "Two players: pass the camera", TWO))
+    for i, (key, label, mode) in enumerate(options):
+        chosen = session.mode == mode
+        text(canvas, f"{'>' if chosen else ' '} {key}   {label}", (CAM_W // 2 - 190, 330 + i * 44), 0.8,
+             GOLD if chosen else GREY, 2 if chosen else 1)
+    text(canvas, "Press 1 or 2 to choose", (CAM_W // 2, 438), 0.55, GREY, 1, center=True)
+    text(canvas, "Zoom to start: pinch, then spread your fingers wide", (CAM_W // 2, 476), 0.7, WHITE, 1, center=True)
+
+
+def _handover(canvas, session: MatchSession, now: float) -> None:
+    done, nxt = session.names[session.drafter], session.next_drafter_name
+    text(canvas, f"{nxt.upper()}, YOUR TURN", (CAM_W // 2, H // 2 - 20), 1.8, WHITE, 4, center=True)
+    text(canvas, f"{done}: your five picks are locked in and hidden. Step away from the camera.",
+         (CAM_W // 2, H // 2 + 36), 0.65, WHITE, 1, center=True)
+    wait = session.handover_wait(now)
+    sub = "Get ready..." if wait > 0 else "Zoom to begin: pinch, then spread your fingers wide"
+    text(canvas, sub, (CAM_W // 2, H // 2 + 80), 0.7, GOLD, 2, center=True)
+
+
+def _panel_lines(canvas, lines) -> None:
     for i, s in enumerate(lines):
         text(canvas, s, (CAM_W + 22, 60 + i * 30), 0.55 if i else 0.7, GOLD if i == 0 else WHITE, 2 if i == 0 else 1)
+
+
+def _panel_help(canvas, two: bool = False) -> None:
+    if two:
+        _panel_lines(canvas, ["TWO PLAYERS", "", "One at a time:", "1. Zoom to start.", "2. Draw a sigil to pick,",
+                              "   fist to lock it in.", "3. Five picks, then hand", "   over the camera.",
+                              "4. Both sets are revealed", "   slot by slot.", "", "Highest aura wins."])
+    else:
+        _panel_lines(canvas, ["HOW TO PLAY", "", "1. Zoom to start.", "2. Three cards appear.",
+                              "   Pinch and draw the sigil", "   of the card you want.", "3. Make a fist to lock it in.",
+                              "4. Five picks, then the", "   cards face the Spirit's,", "   slot by slot.", "",
+                              "Highest aura wins."])
+
+
+def _panel_handover(canvas, session: MatchSession) -> None:
+    done, nxt = session.names[session.drafter], session.next_drafter_name
+    _panel_lines(canvas, ["HAND OVER", "", f"{done}: look away.", "Your picks stay hidden", "until the reveal.", "",
+                          f"{nxt}: step up and", "zoom to begin your", "five picks."])
 
 
 def _panel_offer(canvas, session: MatchSession, now: float, art: CardArt) -> None:
@@ -184,7 +241,7 @@ def _reveal(canvas, session: MatchSession, art: CardArt) -> None:
     paste(canvas, art.get(slot.cards[0], BIG_W, BIG_H), xa, y)
     paste(canvas, art.get(slot.cards[1], BIG_W, BIG_H), xb, y)
     text(canvas, "VS", (CAM_W // 2, y + BIG_H // 2 + 10), 1.1, WHITE, 2, center=True)
-    for who, x, d in (("YOU", xa, slot.delta[0]), ("BOT", xb, slot.delta[1])):
+    for who, x, d in ((session.names[0].upper(), xa, slot.delta[0]), (session.names[1].upper(), xb, slot.delta[1])):
         text(canvas, who, (x + BIG_W // 2, y - 10), 0.7, WHITE, 2, center=True)
         s = f"{d:+d} aura" if d else "no change"
         text(canvas, s, (x + BIG_W // 2, y + BIG_H + 34), 0.9, GREEN if d > 0 else (RED if d < 0 else GREY), 2, center=True)
@@ -197,7 +254,7 @@ def _panel_log(canvas, session: MatchSession) -> None:
     for i, slot in enumerate(session.shown_slots):
         y = 90 + i * 118
         text(canvas, f"{slot.slot}. {slot.cards[0].label}  vs  {slot.cards[1].label}", (CAM_W + 22, y), 0.52, WHITE)
-        for j, (who, d) in enumerate((("you", slot.delta[0]), ("bot", slot.delta[1]))):
+        for j, (who, d) in enumerate(((session.names[0].lower(), slot.delta[0]), (session.names[1].lower(), slot.delta[1]))):
             text(canvas, f"{who} {d:+d}" if d else f"{who}  0", (CAM_W + 40 + j * 120, y + 26), 0.5,
                  GREEN if d > 0 else (RED if d < 0 else GREY))
         text(canvas, f"aura {slot.aura[0]} - {slot.aura[1]}", (CAM_W + 40, y + 52), 0.5, GREY)

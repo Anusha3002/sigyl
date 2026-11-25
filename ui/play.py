@@ -1,12 +1,15 @@
-"""Play Sigyl against the bot.
+"""Play Sigyl: one player against the Spirit, or two players passing the camera.
 
-  python -m ui.play                 camera + gestures
+  python -m ui.play                 camera + gestures (press 1 or 2 on the start screen to pick the mode)
+  python -m ui.play --two-player    start with two players selected
   It also learns from your own sigil drawings in data/sigils.jsonl when that file exists
   (record them with python -m tracking.record_sigils).
 
 Gestures: zoom = start, pinch and draw a card's sigil = pick it, fist = lock it in.
+Two players take turns: one drafts all five picks, the camera is handed over (zoom to begin), the other
+drafts, and then both sets are revealed together.
 Keys (for testing without gestures): s = start, 1 2 3 = pick that card, space = lock in,
-r = back to the start screen, q = quit.
+on the start and result screens 1 / 2 = one or two players, r = back to the start screen, q = quit.
 """
 import argparse
 import json
@@ -15,7 +18,7 @@ import time
 
 import cv2
 
-from game.session import DRAFT, RESULT, REVEAL, WAITING, MatchSession
+from game.session import DRAFT, HANDOVER, RESULT, REVEAL, SOLO, TWO, WAITING, MatchSession
 from recognition.dollar1 import load_shapes
 from recognition.sigils import SigilRecognizer
 from tracking.camera import Camera
@@ -50,11 +53,25 @@ class Game:
         return (self.message, self.detail) if now - self._message_at < MESSAGE_SECONDS else ("", "")
 
     # ---- inputs -----------------------------------------------------------
+    def set_mode(self, now: float, mode: str) -> None:
+        if self.session.set_mode(mode):
+            self.say(now, "One player: duel the Spirit" if mode == SOLO else "Two players: pass the camera")
+
     def start(self, now: float) -> None:
-        if self.session.start(now):
-            if self.det.phase != READY:      # started with the keyboard: skip the zoom
-                self.det.start_ready()
-            self.cap.reset()
+        was = self.session.phase
+        if not self.session.start(now):
+            if was == HANDOVER:              # too early: the camera is still changing hands, zoom again
+                self.det.reset()
+                self.cap.reset()
+            return
+        if self.det.phase != READY:      # started with the keyboard: skip the zoom
+            self.det.start_ready()
+        self.cap.reset()
+        if self.session.match_mode == TWO and was != HANDOVER:
+            self.say(now, f"{self.session.drafter_name} drafts first", "Draw the sigil of the card you want")
+        elif self.session.match_mode == TWO:
+            self.say(now, f"{self.session.drafter_name}: draw the sigil of the card you want")
+        else:
             self.say(now, "Draw the sigil of the card you want")
 
     def pick(self, now: float, index: int) -> None:
@@ -104,8 +121,8 @@ class Game:
             self.det.start_ready()   # ready for the next pick
             self.cap.reset()
         self.session.tick(now)
-        if self.session.phase == RESULT and self._was_phase != RESULT:
-            self.det.reset()         # wait for a zoom to play again
+        if self.session.phase in (RESULT, HANDOVER) and self._was_phase != self.session.phase:
+            self.det.reset()         # wait for a zoom (to play again, or for the next player to begin)
             self.cap.reset()
         self._was_phase = self.session.phase
 
@@ -116,6 +133,7 @@ def main() -> int:
     ap.add_argument("--camera", type=int)
     ap.add_argument("--shapes", default="data/sigils.jsonl", help="recorded sigil drawings to learn from (used if the file exists)")
     ap.add_argument("--seconds", type=float, default=25.0, help="time per pick")
+    ap.add_argument("--two-player", action="store_true", help="start with two players selected")
     ap.add_argument("--log-timing", metavar="FILE", help="write per-frame timings to FILE (for evaluation.report)")
     args = ap.parse_args()
 
@@ -127,7 +145,8 @@ def main() -> int:
             if label in known:
                 rec.add_template(label, pts)
         print(f"Learned from your drawings in {args.shapes}")
-    game = Game(MatchSession(pick_seconds=args.seconds), rec, GestureConfig.from_dict(cfg.get("gestures")))
+    game = Game(MatchSession(pick_seconds=args.seconds, mode=TWO if args.two_player else SOLO), rec,
+                GestureConfig.from_dict(cfg.get("gestures")))
     art = CardArt()
     tracker = HandTracker(cfg["model_path"], max_hands=cfg["max_hands"])
     camera = Camera(args.camera if args.camera is not None else cfg["camera_index"], cfg["resolution"], cfg["fps"],
@@ -175,12 +194,15 @@ def main() -> int:
                 break
             if key == ord("s"):
                 game.start(now)
+            elif key in (ord("1"), ord("2")) and game.session.phase in (WAITING, RESULT):
+                game.set_mode(now, SOLO if key == ord("1") else TWO)
             elif key in (ord("1"), ord("2"), ord("3")):
                 game.pick(now, key - ord("1"))
             elif key in (32, 13):
                 game.lock(now)
             elif key == ord("r"):
-                game = Game(MatchSession(pick_seconds=args.seconds), rec, GestureConfig.from_dict(cfg.get("gestures")))
+                game = Game(MatchSession(pick_seconds=args.seconds, mode=game.session.mode), rec,
+                            GestureConfig.from_dict(cfg.get("gestures")))
     finally:
         if log:
             log.close()
