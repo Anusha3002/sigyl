@@ -27,6 +27,21 @@ source .venv/bin/activate
 
 The script creates `.venv`, installs the packages, downloads the hand model, and checks your cameras. If the camera is "not authorized", allow your terminal under System Settings > Privacy & Security > Camera and run it again. Set `camera_index` in `config.yaml` to the camera you want.
 
+## Set up (Raspberry Pi) - not tested on a Pi yet
+
+64-bit Raspberry Pi OS, a USB webcam, and a monitor and keyboard (the game opens a window and the names are typed on the keyboard).
+
+```
+git clone https://github.com/Anusha3002/sigyl.git && cd sigyl && git checkout v3
+bash scripts/setup_pi.sh
+source .venv/bin/activate
+python -m pytest -q                              # should pass, like on the Mac
+python -m ui.play --log-timing pi_timing.jsonl   # play a match, then:
+python -m evaluation.report pi_timing.jsonl      # frames per second and delay on the Pi
+```
+
+`requirements.pi.txt` records the versions that were installed. The pinned versions in `requirements.txt` are the Mac's.
+
 ## Play
 
 ```
